@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Travel Buddy Finder | Connect & Explore</title>
+    <!-- Frameworks -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Firebase Compat Libraries -->
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+    <!-- EmailJS SDK -->
+    <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+        body { 
+            font-family: 'Plus Jakarta Sans', sans-serif; 
+            background-color: #f8fafc; 
+            margin: 0;
+            color: #1e293b;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .animate-fade-in { animation: fadeIn 0.3s ease-out forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .chat-scroll::-webkit-scrollbar { width: 4px; }
+        .chat-scroll::-webkit-scrollbar-track { background: transparent; }
+        .chat-scroll::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 10px; }
+        
+        .btn-premium { transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); cursor: pointer; }
+        .btn-premium:active { transform: scale(0.96); }
+        .glass-nav { background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(12px); border-bottom: 1px solid rgba(0,0,0,0.05); }
+
+        .notification-toast {
+            animation: slideDown 0.4s cubic-bezier(0.18, 0.89, 0.32, 1.28) forwards;
+        }
+        @keyframes slideDown {
+            from { transform: translateY(-100%); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        
+        .badge-whatsapp {
+            background-color: #ef4444;
+            color: white;
+            font-size: 11px;
+            font-weight: 900;
+            min-width: 22px;
+            height: 22px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 999px;
+            padding: 0 5px;
+            border: 2.5px solid white;
+            box-shadow: 0 4px 12px rgba(239, 68, 68, 0.4);
+            position: absolute;
+            top: -10px;
+            right: -14px;
+        }
+
+        .input-premium {
+            width: 100%;
+            padding: 1rem 1.25rem;
+            background: #f1f5f9;
+            border: 2px solid transparent;
+            border-radius: 1.25rem;
+            font-weight: 600;
+            outline: none;
+            transition: 0.2s;
+        }
+        .input-premium:focus {
+            background: white;
+            border-color: #6366f1;
+            box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.1);
+        }
+        .otp-input-large {
+            letter-spacing: 0.5em;
+            text-align: center;
+            font-size: 2.25rem;
+            font-weight: 900;
+            color: #4f46e5;
+        }
+        
+        .login-card {
+            background-image: linear-gradient(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.9)), url('https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?auto=format&fit=crop&q=80&w=2070');
+            background-size: cover;
+            background-position: center;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useRef } = React;
+
+        // --- FIREBASE CONFIGURATION ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyBQhiPlLYco6tXYwvMmW_wraeubRZWfx2A",
+            authDomain: "travel-buddy-finder-e5a0a.firebaseapp.com",
+            projectId: "travel-buddy-finder-e5a0a",
+            storageBucket: "travel-buddy-finder-e5a0a.firebasestorage.app",
+            messagingSenderId: "396019455553",
+            appId: "1:396019455553:web:ad7d602a93249598efd8c0"
+        };
+
+        // --- EMAILJS CONFIG ---
+        const EMAILJS_PUBLIC_KEY = "5HqlKTEp-1NGLli7Z"; 
+        const EMAILJS_SERVICE_ID = "service_7n4cqhj"; 
+        const EMAILJS_TEMPLATE_ID = "template_rlj736j"; 
+
+        if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.firestore();
+        const appId = "travel-buddy-finder-e5a0a";
+
+        function App() {
+            const [view, setView] = useState('loading');
+            const [user, setUser] = useState(null);
+            const [loading, setLoading] = useState(false);
+            const [error, setError] = useState('');
+            const [success, setSuccess] = useState('');
+
+            // Data States
+            const [allTrips, setAllTrips] = useState([]);
+            const [allRequests, setAllRequests] = useState([]);
+            const [allProfiles, setAllProfiles] = useState([]);
+            const [chatMessages, setChatMessages] = useState([]);
+            const [activeGroup, setActiveGroup] = useState(null); 
+            const [notification, setNotification] = useState(null);
+            const [unreadCount, setUnreadCount] = useState(0);
+
+            // Auth Flow States
+            const [email, setEmail] = useState('');
+            const [password, setPassword] = useState('');
+            const [otpInput, setOtpInput] = useState('');
+            const [generatedOTP, setGeneratedOTP] = useState('');
+
+            // Form States
+            const [tripForm, setTripForm] = useState({ destination: '', date: '', budget: '' });
+            const [profileForm, setProfileForm] = useState({ name: '', address: '', mobile: '', interests: '' });
+            const [matchingTrip, setMatchingTrip] = useState(null);
+            const [newMessage, setNewMessage] = useState('');
+
+            const chatEndRef = useRef(null);
+            const notifiedIdsRef = useRef(new Set()); 
+            const initializedRef = useRef({ requests: false, chats: false });
+
+            // --- AUTH LISTENER ---
+            useEffect(() => {
+                const unsub = auth.onAuthStateChanged((u) => {
+                    if (u) {
+                        setUser(u);
+                        if (['loading', 'auth-choice', 'login-form', 'register-flow', 'otp-verify', 'set-password'].includes(view)) {
+                            setView('dashboard');
+                        }
+                    } else {
+                        setUser(null);
+                        if (view === 'loading') setView('auth-choice');
+                    }
+                });
+                return unsub;
+            }, [view]);
+
+            // --- DATA SYNC ---
+            useEffect(() => {
+                if (!user) return;
+                const path = db.collection('artifacts').doc(appId).collection('public').doc('data');
+                
+                const unsubTrips = path.collection('trips').onSnapshot(s => setAllTrips(s.docs.map(d => ({ id: d.id, ...d.data() }))));
+                
+                const unsubReqs = path.collection('requests').onSnapshot(s => {
+                    const newRequests = s.docs.map(d => ({ id: d.id, ...d.data() }));
+                    if (initializedRef.current.requests) {
+                        newRequests.filter(r => r.toUid === user.uid && r.status === 'pending').forEach(req => {
+                            if (!notifiedIdsRef.current.has(req.id)) {
+                                setNotification({ title: "New Request!", message: `${req.fromEmail.split('@')[0]} wants to connect.` });
+                                notifiedIdsRef.current.add(req.id);
+                                setTimeout(() => setNotification(null), 5000);
+                            }
+                        });
+                    } else {
+                        newRequests.forEach(r => notifiedIdsRef.current.add(r.id));
+                        initializedRef.current.requests = true;
+                    }
+                    setAllRequests(newRequests);
+                });
+
+                const unsubProfiles = path.collection('profiles').onSnapshot(s => {
+                    const profiles = s.docs.map(d => ({ id: d.id, ...d.data() }));
+                    setAllProfiles(profiles);
+                    const myProfile = profiles.find(p => p.userId === user.uid);
+                    if (myProfile) setProfileForm(myProfile);
+                });
+
+                const unsubGlobalChat = path.collection('chats').onSnapshot(s => {
+                    if (!initializedRef.current.chats) {
+                        s.docs.forEach(doc => notifiedIdsRef.current.add(doc.id));
+                        initializedRef.current.chats = true;
+                        return;
+                    }
+                    s.docChanges().forEach(change => {
+                        if (change.type === "added") {
+                            const msg = change.doc.data();
+                            const msgId = change.doc.id;
+                            const accepted = allRequests.filter(r => (r.fromUid === user.uid || r.toUid === user.uid) && r.status === 'accepted');
+                            const myAcceptedKeys = accepted.map(r => `${r.destination.toLowerCase().trim()}_${r.date}`);
+                            if (msg.from !== user.uid && myAcceptedKeys.includes(msg.roomKey) && !notifiedIdsRef.current.has(msgId)) {
+                                notifiedIdsRef.current.add(msgId);
+                                if (!activeGroup || activeGroup.roomKey !== msg.roomKey) {
+                                    setUnreadCount(prev => prev + 1); 
+                                }
+                            }
+                        }
+                    });
+                });
+
+                return () => { unsubTrips(); unsubReqs(); unsubProfiles(); unsubGlobalChat(); };
+            }, [user, activeGroup, allProfiles, allRequests]);
+
+            useEffect(() => {
+                if (!user || !activeGroup) return;
+                const unsubChat = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('chats')
+                    .onSnapshot(s => {
+                        const msgs = s.docs.map(d => ({ id: d.id, ...d.data() }))
+                            .filter(m => m.roomKey === activeGroup.roomKey)
+                            .sort((a, b) => (a.timestamp?.seconds || 0) - (b.timestamp?.seconds || 0));
+                        setChatMessages(msgs);
+                        setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+                    });
+                return unsubChat;
+            }, [user, activeGroup]);
+
+            // Memory lists
+            const myTrips = useMemo(() => allTrips.filter(t => t.userId === user?.uid), [allTrips, user]);
+            
+            const acceptedConnections = useMemo(() => {
+                // Get unique accepted connections per destination/date
+                const accepted = allRequests.filter(r => (r.fromUid === user?.uid || r.toUid === user?.uid) && r.status === 'accepted');
+                const unique = [];
+                const keys = new Set();
+                accepted.forEach(r => {
+                    const k = `${r.destination}_${r.date}_${r.fromUid === user.uid ? r.toUid : r.fromUid}`;
+                    if(!keys.has(k)) {
+                        keys.add(k);
+                        unique.push(r);
+                    }
+                });
+                return unique;
+            }, [allRequests, user]);
+
+            const matches = useMemo(() => {
+                if (!matchingTrip) return [];
+                return allTrips.filter(t => 
+                    t.userId !== user?.uid && 
+                    t.destination.toLowerCase().trim() === matchingTrip.destination.toLowerCase().trim() && 
+                    t.date === matchingTrip.date
+                );
+            }, [allTrips, matchingTrip, user]);
+
+            const incomingRequests = useMemo(() => allRequests.filter(r => r.toUid === user?.uid && r.status === 'pending'), [allRequests, user]);
+
+            // --- AUTH ---
+            const startRegistration = async (e) => {
+                e.preventDefault();
+                setLoading(true); setError(''); setSuccess('');
+                const cleanEmail = email.trim().toLowerCase();
+                try {
+                    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+                    setGeneratedOTP(otp);
+                    emailjs.init(EMAILJS_PUBLIC_KEY);
+                    await emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, { to_email: cleanEmail, otp_code: otp });
+                    setSuccess("Verification code sent! Check your inbox.");
+                    setView('otp-verify');
+                } catch (err) { setError("Check your internet and Template settings."); }
+                setLoading(false);
+            };
+
+            const handleVerifyOTP = (e) => {
+                e.preventDefault();
+                if (otpInput === generatedOTP) {
+                    setSuccess("OTP Verified! Now create your password.");
+                    setView('set-password');
+                } else setError("Incorrect code.");
+            };
+
+            const handleRegisterFinish = async (e) => {
+                e.preventDefault();
+                if (password.length < 6) return setError("Min 6 characters.");
+                setLoading(true);
+                try { await auth.createUserWithEmailAndPassword(email, password); } 
+                catch (err) { setError(err.message); }
+                setLoading(false);
+            };
+
+            const handleLoginWithPassword = async (e) => {
+                e.preventDefault();
+                setLoading(true); setError('');
+                try { await auth.signInWithEmailAndPassword(email, password); } 
+                catch (err) { setError("Incorrect email or password."); }
+                setLoading(false);
+            };
+
+            // --- APP HANDLERS ---
+            const saveProfile = async (e) => {
+                e.preventDefault();
+                setLoading(true);
+                try {
+                    const profileRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('profiles');
+                    const existing = allProfiles.find(p => p.userId === user.uid);
+                    const data = { ...profileForm, userId: user.uid, userEmail: user.email };
+                    if (existing) await profileRef.doc(existing.id).update({ ...data, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+                    else await profileRef.add({ ...data, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+                    setSuccess("Profile Saved!");
+                    setTimeout(() => setSuccess(''), 3000);
+                } catch (err) { setError("Update failed."); }
+                setLoading(false);
+            };
+
+            const handleCreateTrip = async (e) => {
+                e.preventDefault();
+                setLoading(true);
+                try {
+                    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('trips').add({
+                        ...tripForm, userId: user.uid, userEmail: user.email, createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                    setTripForm({ destination: '', date: '', budget: '' });
+                    setView('dashboard');
+                } catch (err) { setError("Plan failed to save."); }
+                setLoading(false);
+            };
+
+            const sendRequest = async (buddy) => {
+                // Duplicate check: Check if any request exists between these two for this trip
+                const exists = allRequests.some(r => 
+                    ((r.fromUid === user.uid && r.toUid === buddy.userId) || (r.fromUid === buddy.userId && r.toUid === user.uid)) &&
+                    r.destination.toLowerCase().trim() === buddy.destination.toLowerCase().trim() &&
+                    r.date === buddy.date
+                );
+
+                if (exists) {
+                    setError("You are already connected or have a pending request with this traveler.");
+                    return;
+                }
+
+                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('requests').add({
+                    fromUid: user.uid, fromEmail: user.email, toUid: buddy.userId, toEmail: buddy.userEmail,
+                    status: 'pending', tripId: buddy.id, destination: buddy.destination, date: buddy.date,
+                    timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                });
+                setSuccess("Request sent!");
+                setTimeout(() => setSuccess(''), 3000);
+            };
+
+            const updateRequest = async (id, status) => {
+                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('requests').doc(id).update({ status });
+            };
+
+            const sendChatMsg = async (e) => {
+                e.preventDefault();
+                if (!newMessage.trim() || !activeGroup) return;
+                const profile = allProfiles.find(p => p.userId === user.uid);
+                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('chats').add({
+                    from: user.uid, senderName: profile?.name || user.email.split('@')[0],
+                    roomKey: activeGroup.roomKey, text: newMessage, timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                });
+                setNewMessage('');
+            };
+
+            if (view === 'loading') return <div className="min-h-screen flex items-center justify-center font-black text-slate-400 uppercase tracking-widest text-[10px] animate-pulse">Syncing...</div>;
+
+            // --- AUTH Choice ---
+            if (['auth-choice', 'login-form', 'register-flow', 'otp-verify', 'set-password'].includes(view)) {
+                return (
+                    <div className="min-h-screen flex items-center justify-center p-6 bg-slate-100 font-sans">
+                        <div className="max-w-md w-full bg-white login-card rounded-[3rem] shadow-2xl p-10 border border-slate-200 animate-fade-in text-center text-left">
+                            <div className="text-5xl mb-4 text-center">🌍</div>
+                            <h1 className="text-3xl font-black text-slate-900 tracking-tighter uppercase mb-2 text-center">Travel Buddy</h1>
+                            {error && <div className="mb-6 p-4 bg-red-50 text-red-600 text-xs font-bold rounded-2xl border border-red-100">{error}</div>}
+                            {success && <div className="mb-6 p-4 bg-emerald-50 text-emerald-600 text-xs font-bold rounded-2xl border border-emerald-100 text-center font-bold">{success}</div>}
+
+                            {view === 'auth-choice' && (
+                                <div className="space-y-4 mt-8">
+                                    <p className="text-slate-500 text-center mb-8 font-medium italic">Sign in or Join the community.</p>
+                                    <button onClick={() => setView('login-form')} className="w-full py-5 bg-indigo-600 text-white font-black rounded-2xl shadow-lg hover:bg-indigo-700 btn-premium uppercase tracking-widest text-xs">Sign In</button>
+                                    <button onClick={() => setView('register-flow')} className="w-full py-5 bg-white text-indigo-600 border-2 border-indigo-50 font-black rounded-2xl shadow-sm hover:bg-indigo-50 btn-premium uppercase tracking-widest text-xs">Create Account</button>
+                                </div>
+                            )}
+
+                            {view === 'login-form' && (
+                                <form className="space-y-5 mt-4 text-left" onSubmit={handleLoginWithPassword}>
+                                    <input type="email" placeholder="Email" className="input-premium" value={email} onChange={e => setEmail(e.target.value)} required />
+                                    <input type="password" placeholder="Password" className="input-premium" value={password} onChange={e => setPassword(e.target.value)} required />
+                                    <button disabled={loading} className="w-full py-4 bg-indigo-600 text-white font-black rounded-2xl shadow-lg btn-premium uppercase tracking-widest text-xs">Login</button>
+                                    <button type="button" onClick={() => setView('auth-choice')} className="text-[10px] font-black text-slate-400 block mx-auto pt-4 uppercase tracking-widest text-center">Back</button>
+                                </form>
+                            )}
+
+                            {view === 'register-flow' && (
+                                <form className="space-y-6 mt-4 text-left" onSubmit={startRegistration}>
+                                    <p className="text-slate-500 text-center mb-4 text-xs font-bold italic">Verification code will be sent to your email.</p>
+                                    <input type="email" placeholder="Enter Your Email" className="input-premium" value={email} onChange={e => setEmail(e.target.value)} required />
+                                    <button disabled={loading} className="w-full py-4 bg-indigo-600 text-white font-black rounded-2xl shadow-lg btn-premium uppercase tracking-widest text-xs">Get OTP Code</button>
+                                    <button type="button" onClick={() => setView('auth-choice')} className="text-[10px] font-black text-slate-400 block mx-auto pt-4 uppercase tracking-widest text-center">Back</button>
+                                </form>
+                            )}
+
+                            {view === 'otp-verify' && (
+                                <form className="space-y-6 mt-4" onSubmit={handleVerifyOTP}>
+                                    <input type="text" maxLength="6" placeholder="000000" className="input-premium otp-input-large" value={otpInput} onChange={e => setOtpInput(e.target.value)} required />
+                                    <button className="w-full py-4 bg-indigo-600 text-white font-black rounded-2xl shadow-lg btn-premium uppercase tracking-widest text-xs">Verify Code</button>
+                                </form>
+                            )}
+
+                            {view === 'set-password' && (
+                                <form className="space-y-6 mt-4" onSubmit={handleRegisterFinish}>
+                                    <input type="password" placeholder="Create Password (Min 6 chars)" className="input-premium" value={password} onChange={e => setPassword(e.target.value)} required />
+                                    <button disabled={loading} className="w-full py-4 bg-indigo-600 text-white font-black rounded-2xl shadow-lg btn-premium uppercase tracking-widest text-xs">Complete Setup</button>
+                                </form>
+                            )}
+                        </div>
+                    </div>
+                );
+            }
+
+            // --- MAIN APP ---
+            return (
+                <div className="min-h-screen flex flex-col bg-slate-50 pb-20 font-sans text-left">
+                    {notification && (
+                        <div className="fixed top-4 left-4 right-4 z-[100] flex justify-center pointer-events-none">
+                            <div className="notification-toast bg-white border-l-4 border-indigo-600 shadow-2xl rounded-2xl p-4 flex items-center gap-4 max-w-md w-full pointer-events-auto cursor-pointer" onClick={() => { setNotification(null); setView('chat-list'); }}>
+                                <div className="bg-indigo-50 p-2 rounded-full text-indigo-600 font-bold">🔔</div>
+                                <div className="flex-1 overflow-hidden font-bold"><p className="font-black text-[10px] uppercase text-indigo-600">{notification.title}</p><p className="text-xs text-slate-600 truncate">{notification.message}</p></div>
+                            </div>
+                        </div>
+                    )}
+
+                    <nav className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between sticky top-0 z-50 glass-nav shadow-sm">
+                        <div className="flex items-center gap-2 cursor-pointer" onClick={() => setView('dashboard')}><span className="text-2xl">✈️</span><span className="font-black text-lg tracking-tighter uppercase text-slate-900">BuddyFinder</span></div>
+                        <div className="hidden md:flex items-center gap-8 text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">
+                            <button onClick={() => setView('dashboard')} className={view === 'dashboard' ? 'text-indigo-600' : 'hover:text-slate-800'}>Explore</button>
+                            <button onClick={() => setView('history')} className={view === 'history' ? 'text-indigo-600' : 'hover:text-slate-800'}>My Journeys</button>
+                            <button onClick={() => setView('chat-list')} className="relative flex items-center gap-2"><span className={['chat-list', 'chat'].includes(view) ? 'text-indigo-600' : 'hover:text-slate-800'}>Group Chats</span>{unreadCount > 0 && <span className="badge-whatsapp animate-bounce">{unreadCount}</span>}</button>
+                            <button onClick={() => setView('profile')} className={view === 'profile' ? 'text-indigo-600' : 'hover:text-slate-800'}>Profile</button>
+                        </div>
+                        <button onClick={() => auth.signOut()} className="text-slate-400 text-[10px] font-black uppercase tracking-widest hover:text-red-500">Logout</button>
+                    </nav>
+
+                    <main className="flex-1 max-w-4xl mx-auto w-full p-6 animate-fade-in">
+                        {view === 'dashboard' && (
+                            <div className="space-y-10">
+                                <div className="bg-gradient-to-br from-indigo-600 to-indigo-900 rounded-[2.5rem] p-10 text-white relative overflow-hidden shadow-2xl text-center md:text-left">
+                                    <h1 className="text-4xl font-black mb-2 tracking-tight uppercase leading-none">Find Buddy.</h1>
+                                    <p className="opacity-70 text-sm mb-8 max-w-xs mx-auto md:mx-0 font-medium leading-relaxed text-center md:text-left">Connect with people for a shared adventure.</p>
+                                    <button onClick={() => setView('create')} className="bg-white text-indigo-600 px-8 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-xl btn-premium active:scale-95 transition-transform">Plan Trip</button>
+                                </div>
+
+                                {success && <div className="p-4 bg-emerald-50 text-emerald-600 text-xs font-bold rounded-2xl text-center border border-emerald-100 animate-pulse">✅ {success}</div>}
+
+                                {incomingRequests.length > 0 && (
+                                    <div className="space-y-4">
+                                        <h2 className="font-black text-sm text-red-500 uppercase tracking-[0.3em] ml-1">Connect Requests</h2>
+                                        {incomingRequests.map(req => (
+                                            <div key={req.id} className="bg-white p-6 rounded-[2.5rem] border-2 border-indigo-50 shadow-sm flex flex-col gap-5 animate-pulse">
+                                                <div className="flex items-center gap-4 text-left font-bold uppercase"><div className="w-12 h-12 bg-indigo-50 rounded-full flex items-center justify-center font-black text-indigo-600">{req.fromEmail[0]}</div><p className="text-sm">{req.fromEmail.split('@')[0]} <span className="text-slate-400 text-[10px] block mt-1 font-black">Wants to join: {req.destination}</span></p></div>
+                                                <div className="flex gap-3"><button onClick={() => updateRequest(req.id, 'accepted')} className="flex-1 bg-emerald-500 text-white py-4 rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-lg btn-premium">Accept</button><button onClick={() => updateRequest(req.id, 'rejected')} className="flex-1 bg-slate-50 text-slate-400 py-4 rounded-2xl text-[10px] font-black uppercase btn-premium">Decline</button></div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+
+                                <div className="space-y-5">
+                                    <h2 className="font-black text-sm text-slate-400 uppercase tracking-[0.3em] ml-1 font-bold leading-none">Active Journeys</h2>
+                                    {myTrips.map(t => (
+                                        <div key={t.id} className="bg-white p-6 rounded-[2.2rem] border border-slate-100 flex items-center justify-between shadow-sm hover:shadow-md transition-all group font-bold">
+                                            <div className="text-left font-bold"><p className="font-black text-slate-800 text-lg uppercase leading-tight mb-1">{t.destination}</p><p className="text-[10px] text-slate-300 uppercase tracking-widest leading-none font-black italic">🗓️ {t.date}  •  💰 ${t.budget}</p></div>
+                                            <button onClick={() => { setMatchingTrip(t); setView('matches'); }} className="bg-indigo-600 text-white px-5 py-3 rounded-2xl text-[10px] font-black uppercase shadow-lg btn-premium transition-all">Matches</button>
+                                        </div>
+                                    ))}
+                                    {myTrips.length === 0 && <p className="text-center py-20 text-slate-300 font-bold uppercase text-[10px] tracking-widest italic">Plan a journey to start.</p>}
+                                </div>
+                            </div>
+                        )}
+
+                        {view === 'history' && (
+                            <div className="space-y-10 max-w-2xl mx-auto py-8">
+                                <button onClick={() => setView('dashboard')} className="text-slate-300 font-black text-[10px] uppercase tracking-widest mb-10 block hover:text-indigo-600 transition-colors font-bold">◀ Back</button>
+                                
+                                <div className="space-y-6">
+                                    <h2 className="text-3xl font-black uppercase tracking-tight leading-none text-slate-900 font-black">My Journeys</h2>
+                                    <div className="grid gap-6">
+                                        {myTrips.map(t => (
+                                            <div key={t.id} className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm relative group overflow-hidden">
+                                                <div className="flex items-center gap-5 text-indigo-600 mb-6 font-bold uppercase"><span className="text-3xl">📍</span><h3 className="font-black text-xl leading-tight">{t.destination}</h3></div>
+                                                <button onClick={() => { setMatchingTrip(t); setView('matches'); }} className="text-[10px] font-black text-indigo-600 uppercase tracking-[0.3em] border-t border-slate-50 pt-6 w-full text-left flex items-center justify-between group"><span>SEARCH MATCHES</span><span className="text-lg group-hover:translate-x-1 transition-transform font-bold">▶</span></button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                <div className="space-y-6">
+                                    <h2 className="text-3xl font-black uppercase tracking-tight leading-none text-emerald-600 font-black">Accepted Connections</h2>
+                                    <div className="grid gap-4">
+                                        {acceptedConnections.map(req => (
+                                            <div key={req.id} className="bg-emerald-50/50 p-6 rounded-[2.5rem] border border-emerald-100 flex items-center justify-between shadow-sm font-bold">
+                                                <div className="text-left"><p className="font-black text-slate-800 uppercase text-lg leading-tight mb-1">{req.destination}</p><p className="text-[10px] text-emerald-600 uppercase tracking-widest font-black leading-none">With {req.fromUid === user.uid ? req.toEmail.split('@')[0] : req.fromEmail.split('@')[0]} • {req.date}</p></div>
+                                                <button onClick={() => { setActiveGroup({roomKey: `${req.destination.toLowerCase().trim()}_${req.date}`, destination: req.destination, date: req.date}); setView('chat'); }} className="bg-emerald-600 text-white px-5 py-3 rounded-2xl text-[10px] font-black uppercase shadow-lg">Chat</button>
+                                            </div>
+                                        ))}
+                                        {acceptedConnections.length === 0 && <p className="text-center py-10 text-slate-300 font-bold uppercase text-[10px] tracking-widest italic font-bold">No accepted buddy trips yet.</p>}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {view === 'matches' && (
+                            <div className="space-y-6 py-8">
+                                <button onClick={() => setView('dashboard')} className="text-slate-300 font-black text-[10px] uppercase tracking-widest mb-6 block hover:text-indigo-600 transition-colors font-bold">◀ Back</button>
+                                <h2 className="text-3xl font-black uppercase tracking-tight leading-none mb-1 text-slate-800 font-bold">{matchingTrip?.destination} Matchers</h2>
+                                <div className="grid gap-4 mt-8">
+                                    {matches.map(buddy => {
+                                        const req = allRequests.find(r => 
+                                            ((r.fromUid === user.uid && r.toUid === buddy.userId) || (r.fromUid === buddy.userId && r.toUid === user.uid)) &&
+                                            r.destination.toLowerCase().trim() === buddy.destination.toLowerCase().trim() &&
+                                            r.date === buddy.date
+                                        );
+                                        const buddyProfile = allProfiles.find(p => p.userId === buddy.userId);
+                                        return (
+                                            <div key={buddy.id} className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm hover:shadow-xl transition-all text-left font-bold">
+                                                <div className="flex items-start justify-between mb-6">
+                                                    <div className="flex items-center gap-4 text-left font-bold uppercase">
+                                                        <div className="w-14 h-14 bg-indigo-600 rounded-full flex items-center justify-center font-black text-white text-xl shadow-lg">{buddy.userEmail[0]}</div>
+                                                        <div><p className="font-black text-slate-800 leading-none uppercase tracking-tight mb-2">{buddyProfile?.name || buddy.userEmail.split('@')[0]}</p><p className="text-[10px] font-black text-emerald-500 uppercase tracking-widest">Budget: ${buddy.budget}</p></div>
+                                                    </div>
+                                                    {req ? (
+                                                        <span className="text-[10px] font-black px-5 py-2 bg-slate-50 text-slate-400 rounded-full uppercase font-bold tracking-widest">{req.status}</span>
+                                                    ) : (
+                                                        <button onClick={() => sendRequest(buddy)} className="bg-indigo-600 text-white px-6 py-3 rounded-2xl text-[10px] font-black uppercase shadow-lg btn-premium transition-all">Connect</button>
+                                                    )}
+                                                </div>
+                                                {buddyProfile && <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100 text-xs font-bold text-slate-600 leading-relaxed italic">"{buddyProfile.interests || "Interested in a shared journey!"}"</div>}
+                                            </div>
+                                        );
+                                    })}
+                                    {matches.length === 0 && <p className="text-center py-24 text-slate-300 font-bold uppercase text-[10px] tracking-widest italic font-bold">No matches yet.</p>}
+                                </div>
+                            </div>
+                        )}
+
+                        {view === 'chat-list' && (
+                            <div className="space-y-6 max-w-2xl mx-auto py-8">
+                                <h2 className="text-3xl font-black uppercase tracking-tight leading-none mb-10 text-slate-900 font-bold">Groups</h2>
+                                <div className="grid gap-4">
+                                    {acceptedConnections.map(req => {
+                                        const group = { roomKey: `${req.destination.toLowerCase().trim()}_${req.date}`, destination: req.destination, date: req.date };
+                                        return (
+                                            <div key={req.id} onClick={() => { setActiveGroup(group); setView('chat'); }} className="bg-white p-6 rounded-[2.5rem] border border-slate-100 cursor-pointer hover:border-indigo-600 transition-all flex items-center gap-5 shadow-sm group relative text-left">
+                                                <div className="w-16 h-16 bg-indigo-600 rounded-2xl flex items-center justify-center text-white font-black text-2xl group-hover:scale-110 transition-transform uppercase">{group.destination[0]}</div>
+                                                <div className="flex-1 overflow-hidden font-bold uppercase"><p className="font-black text-slate-800 truncate">{group.destination} Team</p><p className="text-[10px] text-slate-400 tracking-widest">{group.date}</p></div>
+                                                <div className="text-2xl text-slate-200 group-hover:text-indigo-600 transition-colors font-bold">💬</div>
+                                            </div>
+                                        );
+                                    })}
+                                    {acceptedConnections.length === 0 && <p className="text-center py-24 text-slate-300 font-bold italic text-[10px] tracking-[0.2em] uppercase font-bold">Matches will appear here.</p>}
+                                </div>
+                            </div>
+                        )}
+
+                        {view === 'chat' && activeGroup && (
+                            <div className="bg-white rounded-[3rem] border border-slate-200 shadow-2xl flex flex-col h-[650px] overflow-hidden animate-fade-in max-w-lg mx-auto font-bold">
+                                <div className="p-6 bg-indigo-600 text-white flex items-center gap-4 shadow-lg z-10 font-bold uppercase">
+                                    <button onClick={() => setView('chat-list')} className="text-2xl p-2 hover:scale-110 transition-transform">◀</button>
+                                    <div className="flex-1 text-left"><p className="font-black text-sm leading-tight truncate tracking-widest">{activeGroup.destination}</p><p className="text-[8px] font-black tracking-widest opacity-60">Journey on {activeGroup.date}</p></div>
+                                </div>
+                                <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50/50 chat-scroll">
+                                    {chatMessages.map(m => (
+                                        <div key={m.id} className={`flex flex-col ${m.from === user.uid ? 'items-end' : 'items-start'}`}>
+                                            {m.from !== user.uid && <span className="text-[9px] font-black text-indigo-400 uppercase tracking-widest mb-1 ml-4 font-bold">{m.senderName}</span>}
+                                            <div className={`p-4 rounded-[1.5rem] text-sm max-w-[85%] shadow-sm font-bold leading-relaxed ${m.from === user.uid ? 'bg-indigo-600 text-white rounded-tr-none' : 'bg-white text-slate-700 border border-slate-100 rounded-tl-none font-bold'}`}>{m.text}</div>
+                                        </div>
+                                    ))}
+                                    <div ref={chatEndRef} />
+                                </div>
+                                <form onSubmit={sendChatMsg} className="p-4 bg-white border-t border-slate-100 flex gap-2">
+                                    <input type="text" value={newMessage} onChange={e => setNewMessage(e.target.value)} placeholder="Type a message..." className="flex-1 p-5 bg-slate-50 border-none rounded-[1.5rem] text-sm font-medium focus:ring-2 focus:ring-indigo-600 outline-none font-bold" />
+                                    <button className="bg-indigo-600 text-white p-5 rounded-2xl shadow-xl hover:bg-indigo-700 active:scale-90 transition-transform font-bold uppercase">▶</button>
+                                </form>
+                            </div>
+                        )}
+
+                        {view === 'profile' && (
+                            <div className="max-w-md mx-auto py-8 text-left">
+                                <button onClick={() => setView('dashboard')} className="text-slate-300 font-black text-[10px] uppercase tracking-widest mb-10 block hover:text-indigo-600 transition-colors font-bold">◀ Back</button>
+                                <h2 className="text-4xl font-black mb-10 tracking-tighter uppercase leading-none font-bold">Your Profile</h2>
+                                {success && <div className="mb-6 p-4 bg-emerald-50 text-emerald-600 text-xs font-bold rounded-2xl border border-emerald-100 animate-pulse text-center font-bold">✅ {success}</div>}
+                                <form className="space-y-6 text-left font-bold" onSubmit={saveProfile}>
+                                    <div className="space-y-1"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Full Name</label><input type="text" className="input-premium font-bold" value={profileForm.name} onChange={e => setProfileForm({...profileForm, name: e.target.value})} required /></div>
+                                    <div className="space-y-1"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Location</label><input type="text" className="input-premium font-bold" value={profileForm.address} onChange={e => setProfileForm({...profileForm, address: e.target.value})} /></div>
+                                    <div className="space-y-1"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Mobile / WhatsApp</label><input type="tel" className="input-premium font-bold" value={profileForm.mobile} onChange={e => setProfileForm({...profileForm, mobile: e.target.value})} required /></div>
+                                    <div className="space-y-1"><label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Travel style</label><textarea className="input-premium h-32 font-bold" value={profileForm.interests} onChange={e => setProfileForm({...profileForm, interests: e.target.value})} placeholder="Interests..."></textarea></div>
+                                    <button disabled={loading} className="w-full py-5 bg-indigo-600 text-white font-black rounded-3xl shadow-2xl uppercase tracking-widest text-xs btn-premium transition-transform">Update Profile</button>
+                                </form>
+                            </div>
+                        )}
+
+                        {view === 'create' && (
+                            <div className="max-w-md mx-auto py-8 text-left font-bold">
+                                <button onClick={() => setView('dashboard')} className="text-slate-300 font-black text-[10px] uppercase tracking-widest mb-10 block hover:text-indigo-600 transition-colors font-bold">◀ Back</button>
+                                <h2 className="text-4xl font-black mb-8 tracking-tighter uppercase leading-none font-bold">New Trip</h2>
+                                <form className="space-y-6 text-left" onSubmit={handleCreateTrip}>
+                                    <input type="text" placeholder="Destination Name" className="input-premium font-bold text-lg" value={tripForm.destination} onChange={e => setTripForm({...tripForm, destination: e.target.value})} required />
+                                    <input type="date" className="input-premium font-bold text-lg" value={tripForm.date} onChange={e => setTripForm({...tripForm, date: e.target.value})} required />
+                                    <input type="number" placeholder="Budget ($)" className="input-premium font-bold text-lg" value={tripForm.budget} onChange={e => setTripForm({...tripForm, budget: e.target.value})} required />
+                                    <button disabled={loading} className="w-full py-6 bg-indigo-600 text-white font-black rounded-3xl shadow-2xl uppercase tracking-widest text-xs btn-premium active:scale-95 transition-transform">Save Journey</button>
+                                </form>
+                            </div>
+                        )}
+                    </main>
+
+                    {/* Mobile Navigation */}
+                    <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 p-5 flex justify-around items-center z-50 rounded-t-[2.5rem] shadow-[0_-10px_40px_rgba(0,0,0,0.03)] glass-nav font-bold">
+                        <button onClick={() => setView('dashboard')} className="relative transition-transform active:scale-110 font-bold"><span className={view === 'dashboard' ? 'text-indigo-600 scale-125 transition-transform font-bold block text-2xl' : 'text-slate-300 text-2xl block'}>🌍</span>{incomingRequests.length > 0 && <span className="absolute -top-1.5 -right-2 bg-red-500 text-white w-4 h-4 flex items-center justify-center rounded-full text-[7px] font-black border border-white font-black">{incomingRequests.length}</span>}</button>
+                        <button onClick={() => setView('history')} className="transition-transform active:scale-110 font-bold"><span className={view === 'history' ? 'text-indigo-600 scale-125 transition-transform font-bold block text-2xl' : 'text-slate-300 text-2xl block'}>🗓️</span></button>
+                        <button onClick={() => setView('chat-list')} className="relative transition-transform active:scale-110 font-bold"><span className={['chat', 'chat-list'].includes(view) ? 'text-indigo-600 scale-125 transition-transform font-bold block text-2xl' : 'text-slate-300 text-2xl block'}>💬</span>{unreadCount > 0 && <span className="absolute -top-1.5 -right-2 badge-whatsapp animate-bounce">{unreadCount}</span>}</button>
+                        <button onClick={() => setView('profile')} className="transition-transform active:scale-110 font-bold"><span className={view === 'profile' ? 'text-indigo-600 scale-125 transition-transform font-bold block text-2xl' : 'text-slate-300 text-2xl block'}>👤</span></button>
+                    </div>
+                </div>
+            );
+        }
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>
